@@ -1,31 +1,23 @@
-import assert from "node:assert/strict";
-import {
-  access,
-  copyFile,
-  mkdtemp,
-  readdir,
-  rmdir,
-  unlink,
-} from "node:fs/promises";
+import { access, copyFile, mkdtemp, readdir, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import test from "node:test";
-import { URL } from "node:url";
-import tagtoname from "./index.js";
+import { fileURLToPath, URL } from "node:url";
+import { expect, test } from "vite-plus/test";
+import tagtoname from "../src/index.ts";
 
-const setup = async (srcs) => {
+const setup = async (srcs: string[]) => {
   const dir = await mkdtemp(join(tmpdir(), "test-"));
   const dests = await Promise.all(
     srcs.map(async (src) => {
       const dest = join(dir, basename(src));
-      await copyFile(join(new URL(import.meta.url).pathname, "..", src), dest);
+      await copyFile(fileURLToPath(new URL(`../${src}`, import.meta.url)), dest);
       return dest;
     }),
   );
   return [dir, ...dests];
 };
 
-const teardown = async (dir) => {
+const teardown = async (dir: string): Promise<void> => {
   const files = await readdir(dir, { withFileTypes: true });
   await Promise.all(
     files.map(async (file) => {
@@ -37,101 +29,80 @@ const teardown = async (dir) => {
 };
 
 test("tagtoname without a path", async () => {
-  await assert.rejects(() => tagtoname(), {
+  await expect(tagtoname()).rejects.toMatchObject({
     message: "Failed because '' does not exist",
   });
 });
 
 test("tagtoname without options", async () => {
-  const [dir, oldPath] = await setup([
-    "./samples/Paradise-Lost-Victim-Of-The-Past.flac",
-  ]);
+  const [dir, oldPath] = await setup(["./samples/Paradise-Lost-Victim-Of-The-Past.flac"]);
   const newPath = join(dir, "paradise-lost-victim-of-the-past.flac");
-  assert.equal(await tagtoname(oldPath), newPath);
-  await assert.rejects(() => access(oldPath));
-  assert.equal(await access(newPath), undefined);
+  expect(await tagtoname(oldPath)).toBe(newPath);
+  await expect(access(oldPath)).rejects.toThrow();
+  await expect(access(newPath)).resolves.toBeUndefined();
   await teardown(dir);
 });
 
 test("tagtoname without options and with a file that already exists", async () => {
-  const [dir, oldPath] = await setup([
-    "./samples/paradise-lost-victim-of-the-past.flac",
-  ]);
-  assert.equal(await tagtoname(oldPath), oldPath);
-  assert.equal(await access(oldPath), undefined);
+  const [dir, oldPath] = await setup(["./samples/paradise-lost-victim-of-the-past.flac"]);
+  expect(await tagtoname(oldPath)).toBe(oldPath);
+  await expect(access(oldPath)).resolves.toBeUndefined();
   await teardown(dir);
 });
 
 test("tagtoname with the keepCase option", async () => {
-  const [dir, oldPath] = await setup([
-    "./samples/paradise-lost-victim-of-the-past.flac",
-  ]);
+  const [dir, oldPath] = await setup(["./samples/paradise-lost-victim-of-the-past.flac"]);
   const newPath = join(dir, "Paradise-Lost-Victim-Of-The-Past.flac");
-  assert.equal(await tagtoname(oldPath, { keepCase: true }), newPath);
-  await assert.rejects(() => access(oldPath));
-  assert.equal(await access(newPath), undefined);
+  expect(await tagtoname(oldPath, { keepCase: true })).toBe(newPath);
+  await expect(access(oldPath)).rejects.toThrow();
+  await expect(access(newPath)).resolves.toBeUndefined();
   await teardown(dir);
 });
 
 test("tagtoname with the noop option", async () => {
-  const [dir, oldPath] = await setup([
-    "./samples/Paradise-Lost-Victim-Of-The-Past.flac",
-  ]);
+  const [dir, oldPath] = await setup(["./samples/Paradise-Lost-Victim-Of-The-Past.flac"]);
   const newPath = join(dir, "paradise-lost-victim-of-the-past.flac");
-  assert.equal(await tagtoname(oldPath, { noop: true }), newPath);
-  assert.equal(await access(oldPath), undefined);
-  await assert.rejects(() => access(newPath));
+  expect(await tagtoname(oldPath, { noop: true })).toBe(newPath);
+  await expect(access(oldPath)).resolves.toBeUndefined();
+  await expect(access(newPath)).rejects.toThrow();
   await teardown(dir);
 });
 
 test("tagtoname with the separator option", async () => {
-  const [dir, oldPath] = await setup([
-    "./samples/Paradise-Lost-Victim-Of-The-Past.flac",
-  ]);
+  const [dir, oldPath] = await setup(["./samples/Paradise-Lost-Victim-Of-The-Past.flac"]);
   const newPath = join(dir, "paradise-lost/victim-of-the-past.flac");
-  assert.equal(await tagtoname(oldPath, { separator: "/" }), newPath);
-  await assert.rejects(() => access(oldPath));
-  assert.equal(await access(newPath), undefined);
+  expect(await tagtoname(oldPath, { separator: "/" })).toBe(newPath);
+  await expect(access(oldPath)).rejects.toThrow();
+  await expect(access(newPath)).resolves.toBeUndefined();
   await teardown(dir);
 });
 
 test("tagtoname with the tags option", async () => {
   const [dir, oldPath] = await setup(["./samples/9-Addicted-Numbered.ogg"]);
   const newPath = join(dir, "addicted-9-numbered.ogg");
-  assert.equal(
-    await tagtoname(oldPath, { tags: ["album", "track", "title"] }),
-    newPath,
-  );
-  await assert.rejects(() => access(oldPath));
-  assert.equal(await access(newPath), undefined);
+  expect(await tagtoname(oldPath, { tags: ["album", "track", "title"] })).toBe(newPath);
+  await expect(access(oldPath)).rejects.toThrow();
+  await expect(access(newPath)).resolves.toBeUndefined();
   await teardown(dir);
 });
 
 test("tagtoname with the tags option and a missing tag", async () => {
   const [dir, oldPath] = await setup(["./samples/9-Addicted-Numbered.ogg"]);
   const newPath = join(dir, "addicted-numbered.ogg");
-  assert.equal(
-    await tagtoname(oldPath, { tags: ["genre", "album", "title"] }),
-    newPath,
-  );
-  await assert.rejects(() => access(oldPath));
-  assert.equal(await access(newPath), undefined);
+  expect(await tagtoname(oldPath, { tags: ["genre", "album", "title"] })).toBe(newPath);
+  await expect(access(oldPath)).rejects.toThrow();
+  await expect(access(newPath)).resolves.toBeUndefined();
   await teardown(dir);
 });
 
 test("tagtoname with the tags option but all tags missing", async () => {
-  const [dir, oldPath] = await setup([
-    "./samples/paradise-lost-victim-of-the-past.flac",
-  ]);
+  const [dir, oldPath] = await setup(["./samples/paradise-lost-victim-of-the-past.flac"]);
   const newPath = join(dir, ".flac");
-  await assert.rejects(
-    async () => {
-      await tagtoname(oldPath, { tags: ["album", "track"] });
-    },
-    { message: `Failed because '${oldPath}' is missing all tags` },
-  );
-  assert.equal(await access(oldPath), undefined);
-  await assert.rejects(() => access(newPath));
+  await expect(tagtoname(oldPath, { tags: ["album", "track"] })).rejects.toMatchObject({
+    message: `Failed because '${oldPath}' is missing all tags`,
+  });
+  await expect(access(oldPath)).resolves.toBeUndefined();
+  await expect(access(newPath)).rejects.toThrow();
   await teardown(dir);
 });
 
@@ -140,10 +111,10 @@ test("tagtoname with a file that would override another file", async () => {
     "./samples/Paradise-Lost-Victim-Of-The-Past.flac",
     "./samples/paradise-lost-victim-of-the-past.flac",
   ]);
-  await assert.rejects(() => tagtoname(oldPath), {
+  await expect(tagtoname(oldPath)).rejects.toMatchObject({
     message: `Failed because '${newPath}' already exists`,
   });
-  assert.equal(await access(oldPath), undefined);
+  await expect(access(oldPath)).resolves.toBeUndefined();
   await teardown(dir);
 });
 
@@ -153,18 +124,18 @@ test("tagtoname with a locked file", async () => {
     "./samples/paradise-lost-victim-of-the-past.flac.lock",
   ]);
   const newPath = join(dir, "paradise-lost-victim-of-the-past.flac");
-  await assert.rejects(() => tagtoname(oldPath), {
+  await expect(tagtoname(oldPath)).rejects.toMatchObject({
     message: `EEXIST: file already exists, open '${lockPath}'`,
   });
-  assert.equal(await access(oldPath), undefined);
-  await assert.rejects(() => access(newPath));
+  await expect(access(oldPath)).resolves.toBeUndefined();
+  await expect(access(newPath)).rejects.toThrow();
   await teardown(dir);
 });
 
 test("tagtoname with a path that does not exist", async () => {
   const [dir] = await setup([]);
   const oldPath = join(dir, "null");
-  await assert.rejects(() => tagtoname(oldPath), {
+  await expect(tagtoname(oldPath)).rejects.toMatchObject({
     message: `Failed because '${oldPath}' does not exist`,
   });
   await teardown(dir);
@@ -172,9 +143,9 @@ test("tagtoname with a path that does not exist", async () => {
 
 test("tagtoname with a file without metadata", async () => {
   const [dir, oldPath] = await setup(["./samples/empty"]);
-  await assert.rejects(() => tagtoname(oldPath), {
+  await expect(tagtoname(oldPath)).rejects.toMatchObject({
     message: `Failed to parse file '${oldPath}'`,
   });
-  assert.equal(await access(oldPath), undefined);
+  await expect(access(oldPath)).resolves.toBeUndefined();
   await teardown(dir);
 });

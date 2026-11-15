@@ -1,60 +1,50 @@
-import assert from "node:assert/strict";
 import { execFile as execFileCb } from "node:child_process";
-import {
-  access,
-  copyFile,
-  mkdtemp,
-  readdir,
-  rmdir,
-  unlink,
-} from "node:fs/promises";
+import { access, copyFile, mkdtemp, readdir, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import test from "node:test";
-import { URL } from "node:url";
+import { fileURLToPath, URL } from "node:url";
 import { promisify } from "node:util";
+import { expect, test } from "vite-plus/test";
 
 const execFile = promisify(execFileCb);
 
-const cli = new URL("./cli.js", import.meta.url).pathname;
+const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 
-const setup = async (srcs) => {
+const setup = async (srcs: string[]) => {
   const dir = await mkdtemp(join(tmpdir(), "test-"));
   const dests = await Promise.all(
     srcs.map(async (src) => {
       const dest = join(dir, basename(src));
-      await copyFile(join(new URL(import.meta.url).pathname, "..", src), dest);
+      await copyFile(fileURLToPath(new URL(`../${src}`, import.meta.url)), dest);
       return dest;
     }),
   );
   return [dir, ...dests];
 };
 
-const teardown = async (dir) => {
+const teardown = async (dir: string): Promise<void> => {
   const files = await readdir(dir);
   await Promise.all(files.map((file) => unlink(join(dir, file))));
   return rmdir(dir);
 };
 
 test("cli with no options", async () => {
-  const { code, stdout, stderr } = await execFile("node", [cli]).catch(
-    (e) => e,
-  );
-  assert.equal(code, 1);
-  assert.equal(stdout, "");
-  assert.ok(stderr.startsWith("Usage:"));
+  const { code, stdout, stderr } = await execFile("node", [cli]).catch((e) => e);
+  expect(code).toBe(1);
+  expect(stdout).toBe("");
+  expect(stderr).toMatch(/^Usage:/);
 });
 
 test("cli with the --help option", async () => {
   const { stdout, stderr } = await execFile("node", [cli, "--help"]);
-  assert.ok(stdout.startsWith("Usage:"));
-  assert.equal(stderr, "");
+  expect(stdout).toMatch(/^Usage:/);
+  expect(stderr).toBe("");
 });
 
 test("cli with the --version option", async () => {
   const { stdout, stderr } = await execFile("node", [cli, "--version"]);
-  assert.ok(stdout.startsWith("tagtoname"));
-  assert.equal(stderr, "");
+  expect(stdout).toMatch(/^tagtoname/);
+  expect(stderr).toBe("");
 });
 
 test("cli with one glob", async () => {
@@ -72,13 +62,13 @@ test("cli with one glob", async () => {
     "title",
     `${dir}/**/*.ogg`,
   ]);
-  assert.ok(stdout.includes(newPath1));
-  assert.ok(stdout.includes(newPath2));
-  assert.equal(stderr, "");
-  await assert.rejects(() => access(oldPath1));
-  await assert.rejects(() => access(oldPath2));
-  assert.equal(await access(newPath1), undefined);
-  assert.equal(await access(newPath2), undefined);
+  expect(stdout).toContain(newPath1);
+  expect(stdout).toContain(newPath2);
+  expect(stderr).toBe("");
+  await expect(access(oldPath1)).rejects.toThrow();
+  await expect(access(oldPath2)).rejects.toThrow();
+  await expect(access(newPath1)).resolves.toBeUndefined();
+  await expect(access(newPath2)).resolves.toBeUndefined();
   await teardown(dir);
 });
 
@@ -89,18 +79,14 @@ test("cli with many globs", async () => {
   ]);
   const newPath1 = join(dir, "mr-bungle-quote-unquote.ogg");
   const newPath2 = join(dir, "strapping-young-lad-skeksis.m4a");
-  const { stdout, stderr } = await execFile("node", [
-    cli,
-    `${dir}/**/*.ogg`,
-    `${dir}/**/*.m4a`,
-  ]);
-  assert.ok(stdout.includes(newPath1));
-  assert.ok(stdout.includes(newPath2));
-  assert.equal(stderr, "");
-  await assert.rejects(() => access(oldPath1));
-  await assert.rejects(() => access(oldPath2));
-  assert.equal(await access(newPath1), undefined);
-  assert.equal(await access(newPath2), undefined);
+  const { stdout, stderr } = await execFile("node", [cli, `${dir}/**/*.ogg`, `${dir}/**/*.m4a`]);
+  expect(stdout).toContain(newPath1);
+  expect(stdout).toContain(newPath2);
+  expect(stderr).toBe("");
+  await expect(access(oldPath1)).rejects.toThrow();
+  await expect(access(oldPath2)).rejects.toThrow();
+  await expect(access(newPath1)).resolves.toBeUndefined();
+  await expect(access(newPath2)).resolves.toBeUndefined();
   await teardown(dir);
 });
 
@@ -110,35 +96,23 @@ test("cli with a glob and an ignore pattern", async () => {
     "./samples/Strapping-Young-Lad-Skeksis.m4a",
   ]);
   const newPath = join(dir, "mr-bungle-quote-unquote.ogg");
-  const { stdout, stderr } = await execFile("node", [
-    cli,
-    "-i",
-    `${dir}/**/*.m4a`,
-    `${dir}/**/*`,
-  ]);
-  assert.ok(stdout.includes(newPath));
-  assert.equal(stderr, "");
-  await assert.rejects(() => access(oldPath));
-  assert.equal(await access(newPath), undefined);
-  assert.equal(await access(ignoredPath), undefined);
+  const { stdout, stderr } = await execFile("node", [cli, "-i", `${dir}/**/*.m4a`, `${dir}/**/*`]);
+  expect(stdout).toContain(newPath);
+  expect(stderr).toBe("");
+  await expect(access(oldPath)).rejects.toThrow();
+  await expect(access(newPath)).resolves.toBeUndefined();
+  await expect(access(ignoredPath)).resolves.toBeUndefined();
   await teardown(dir);
 });
 
 test("cli with one operand and one option", async () => {
-  const [dir, oldPath] = await setup([
-    "./samples/paradise-lost-victim-of-the-past.flac",
-  ]);
+  const [dir, oldPath] = await setup(["./samples/paradise-lost-victim-of-the-past.flac"]);
   const newPath = join(dir, "victim-of-the-past.flac");
-  const { stdout, stderr } = await execFile("node", [
-    cli,
-    "-t",
-    "title",
-    oldPath,
-  ]);
-  assert.ok(stdout.includes(newPath));
-  assert.equal(stderr, "");
-  await assert.rejects(() => access(oldPath));
-  assert.equal(await access(newPath), undefined);
+  const { stdout, stderr } = await execFile("node", [cli, "-t", "title", oldPath]);
+  expect(stdout).toContain(newPath);
+  expect(stderr).toBe("");
+  await expect(access(oldPath)).rejects.toThrow();
+  await expect(access(newPath)).resolves.toBeUndefined();
   await teardown(dir);
 });
 
@@ -163,21 +137,21 @@ test("cli with many operands", async () => {
     oldPath4,
     oldPath5,
   ]);
-  assert.ok(stdout.includes(newPath1));
-  assert.ok(stdout.includes(newPath2));
-  assert.ok(stdout.includes(newPath3));
-  assert.ok(stdout.includes(newPath4));
-  assert.ok(stdout.includes(newPath5));
-  assert.equal(stderr, "");
-  await assert.rejects(() => access(oldPath1));
-  assert.equal(await access(newPath1), undefined);
-  await assert.rejects(() => access(oldPath2));
-  assert.equal(await access(newPath2), undefined);
-  await assert.rejects(() => access(oldPath3));
-  assert.equal(await access(newPath3), undefined);
-  await assert.rejects(() => access(oldPath4));
-  assert.equal(await access(newPath4), undefined);
-  assert.equal(await access(oldPath5), undefined);
+  expect(stdout).toContain(newPath1);
+  expect(stdout).toContain(newPath2);
+  expect(stdout).toContain(newPath3);
+  expect(stdout).toContain(newPath4);
+  expect(stdout).toContain(newPath5);
+  expect(stderr).toBe("");
+  await expect(access(oldPath1)).rejects.toThrow();
+  await expect(access(newPath1)).resolves.toBeUndefined();
+  await expect(access(oldPath2)).rejects.toThrow();
+  await expect(access(newPath2)).resolves.toBeUndefined();
+  await expect(access(oldPath3)).rejects.toThrow();
+  await expect(access(newPath3)).resolves.toBeUndefined();
+  await expect(access(oldPath4)).rejects.toThrow();
+  await expect(access(newPath4)).resolves.toBeUndefined();
+  await expect(access(oldPath5)).resolves.toBeUndefined();
   await teardown(dir);
 });
 
@@ -203,12 +177,12 @@ test("cli with many operands and options", async () => {
     oldPath,
     errorPath,
   ]).catch((e) => e);
-  assert.equal(code, 1);
-  assert.ok(stdout.includes(newPath));
-  assert.ok(stderr.includes(errorPath));
-  assert.ok(stderr.includes(existingPath));
-  assert.equal(await access(oldPath), undefined);
-  await assert.rejects(() => access(newPath));
+  expect(code).toBe(1);
+  expect(stdout).toContain(newPath);
+  expect(stderr).toContain(errorPath);
+  expect(stderr).toContain(existingPath);
+  await expect(access(oldPath)).resolves.toBeUndefined();
+  await expect(access(newPath)).rejects.toThrow();
   await teardown(dir);
 });
 
@@ -230,11 +204,11 @@ test("cli with many operands and long options", async () => {
     oldPath,
     errorPath,
   ]).catch((e) => e);
-  assert.equal(code, 1);
-  assert.ok(stdout.includes(newPath));
-  assert.ok(stderr.includes(errorPath));
-  assert.ok(stderr.includes(existingPath));
-  assert.equal(await access(oldPath), undefined);
-  await assert.rejects(() => access(newPath));
+  expect(code).toBe(1);
+  expect(stdout).toContain(newPath);
+  expect(stderr).toContain(errorPath);
+  expect(stderr).toContain(existingPath);
+  await expect(access(oldPath)).resolves.toBeUndefined();
+  await expect(access(newPath)).rejects.toThrow();
   await teardown(dir);
 });

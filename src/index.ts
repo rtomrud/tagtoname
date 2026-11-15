@@ -3,13 +3,13 @@ import { access, mkdir, rename } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { promisify } from "node:util";
 import { lock as lockCb, unlock as unlockCb } from "lockfile";
-import { parseFile } from "music-metadata";
+import { type ICommonTagsResult, parseFile } from "music-metadata";
 import slugify from "standard-slugify";
 
 const lock = promisify(lockCb);
 const unlock = promisify(unlockCb);
 
-const exists = async (path) => {
+const exists = async (path: string) => {
   try {
     await access(path, constants.F_OK);
     return true;
@@ -18,31 +18,64 @@ const exists = async (path) => {
   }
 };
 
-export default async function (
+/**
+ * Options for renaming an audio file using its metadata tags.
+ */
+export interface TagToNameOptions {
+  /**
+   * Keep the original case of the tags when renaming. Defaults to `false`.
+   */
+  keepCase?: boolean;
+
+  /**
+   * Perform a dry run without renaming the file. Defaults to `false`.
+   */
+  noop?: boolean;
+
+  /**
+   * The separator used to split the tags in the new name. Defaults to `"-"`.
+   */
+  separator?: string;
+
+  /**
+   * An array of the tags used in the new name. Defaults to `["artist", "title"]`.
+   */
+  tags?: string[];
+}
+
+/**
+ * Renames an audio file using its metadata tags. Resolves with the new path.
+ *
+ * @param path The path of the file to be renamed.
+ * @param options An options object.
+ * @returns A Promise resolving with the new path.
+ */
+export default async function tagToName(
   path = "",
   {
     keepCase = false,
     noop = false,
     separator = "-",
     tags = ["artist", "title"],
-  } = {},
-) {
-  let common;
+  }: TagToNameOptions = {},
+): Promise<string> {
+  let common: ICommonTagsResult;
   try {
     ({ common } = await parseFile(path));
   } catch (error) {
-    if (error.message.includes("ENOENT")) {
+    if (error instanceof Error && error.message.includes("ENOENT")) {
       throw Error(`Failed because '${path}' does not exist`);
     } else {
       throw Error(`Failed to parse file '${path}'`);
     }
   }
   const name = tags
-    .reduce((tags, key) => {
-      const value = common[key];
-      const tag = typeof value === "object" ? Object.values(value)[0] : value;
+    .reduce<string[]>((tags, key) => {
+      const value: unknown = common[key as keyof ICommonTagsResult];
+      const tag: unknown =
+        value != null && typeof value === "object" ? Object.values(value)[0] : value;
       if (tag != null) {
-        tags.push(slugify(String(tag), { keepCase }));
+        tags.push(slugify(String(tag as string | number), { keepCase }));
       }
 
       return tags;
@@ -70,7 +103,7 @@ export default async function (
   try {
     await lock(lockFile);
   } catch (error) {
-    if (error.code !== "ENOENT") {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       throw error;
     }
 

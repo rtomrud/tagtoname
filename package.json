@@ -18,40 +18,53 @@
   },
   "license": "MIT",
   "author": "Artem Rudenko <rtomrud@gmail.com>",
-  "files": [
-    "cli.js",
-    "index.js",
-    "index.d.ts"
-  ],
-  "bin": {
-    "tagtoname": "cli.js"
-  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/rtomrud/tagtoname.git"
   },
-  "scripts": {
-    "format": "prettier --check .",
-    "lint": "eslint .",
-    "start": "node ./cli.js",
-    "test": "node --test --experimental-test-coverage",
-    "posttest": "npm run lint && npm run format"
+  "bin": {
+    "tagtoname": "./dist/cli.mjs"
   },
-  "dependencies": {
-    "getopts": "2.3.0",
-    "glob": "13.0.0",
-    "lockfile": "1.0.4",
-    "music-metadata": "11.12.3",
-    "standard-slugify": "4.0.0"
-  },
-  "devDependencies": {
-    "@eslint/js": "9.39.2",
-    "eslint": "9.39.2",
-    "prettier": "3.7.4"
-  },
+  "files": [
+    "dist"
+  ],
   "type": "module",
   "exports": {
-    "types": "./index.d.ts",
-    "default": "./index.js"
+    ".": "./dist/index.mjs",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "dev": "vp pack --watch",
+    "test": "vp test",
+    "check": "vp check",
+    "prepublishOnly": "vp run build",
+    "prepare": "vp config",
+    "start": "node src/cli.ts"
+  },
+  "dependencies": {
+    "glob": "^14.0.6",
+    "lockfile": "^1.0.4",
+    "music-metadata": "^12.5.0",
+    "standard-slugify": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/lockfile": "^1.0.4",
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2",
+    "vite-plus": "^1.6.0"
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@1.6.0"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "npm",
+      "version": "12.2.2",
+      "onFail": "download"
+    }
   }
 }
